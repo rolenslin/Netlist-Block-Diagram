@@ -388,6 +388,9 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
       for (const k of keys) if (idx[nk(k)]) return idx[nk(k)];
       return null;
     };
+    /* No part-number property at all: Cadence part names look like '<symbol>-<part number>' (e.g. U_CPU_AST2600_TFBGA624-AST2600A). The text after the first '-'
+       is used as the part number and the part is flagged (pnDerived) + reported in the log, because it is read from the name, not from a part-number property. */
+    const fromName = (n) => { const m = /^[^-]+-(.+)$/.exec(String(n || '').trim()); return m && m[1].trim() ? m[1].trim() : null; };
     const components = {};
     for (const p of P.parts) {
       if (components[p.ref]) diag.push({ level: 'error', msg: 'duplicate refdes in pstxprt: ' + p.ref });
@@ -396,11 +399,12 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
       for (const s of p.sections) for (const k in s.props) if (!(k in props)) props[k] = s.props[k];
       const pages = [...new Set(p.sections.map((s) => (/PAGE\d+/.exec(s.path || '') || [null])[0]).filter(Boolean))];
       components[p.ref] = {
-        ref: p.ref, partName: p.cdsPartName, partNumber: pick(first, props, PN_KEYS), value: pick(first, props, VAL_KEYS),
+        ref: p.ref, partName: p.cdsPartName, partNumber: pick(first, props, PN_KEYS) || fromName(p.cdsPartName), pnDerived: !pick(first, props, PN_KEYS) && !!fromName(p.cdsPartName), value: pick(first, props, VAL_KEYS),
         location: pick(first, props, LOC_KEYS), type: guessType(p.ref), ni: isNI(props, p.cdsPartName), sections: p.sections, pages, pins: [], properties: props,
       };
     }
 
+    { const dv = Object.values(components).filter((c) => c.pnDerived); if (dv.length) diag.push({ level: 'info', msg: 'pstxprt: ' + dv.length + ' parts have no part-number property; the text after the first "-" of their CDS part name is used as the part number (e.g. ' + dv.slice(0, 3).map((c) => c.ref + ' → ' + c.partNumber).join(', ') + ')' }); }
     { const noPn = Object.values(components).filter((c) => !c.partNumber && c.type !== 'resistor' && c.type !== 'capacitor' && !/^(R|C|L|FB|TP)\d/i.test(c.ref));
       if (noPn.length) { const keys = {}; noPn.forEach((c) => Object.keys(c.properties || {}).forEach((k) => (keys[k] = (keys[k] || 0) + 1)));
         diag.push({ level: 'info', msg: 'pstxprt: ' + noPn.length + ' non-passive parts have no part-number property (e.g. ' + noPn.slice(0, 5).map((c) => c.ref).join(', ') + '); properties seen on them: ' + (Object.entries(keys).sort((x, y) => y[1] - x[1]).slice(0, 12).map(([k, n]) => k + ' ×' + n).join(', ') || '(none)') }); } }
