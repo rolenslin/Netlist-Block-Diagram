@@ -1370,7 +1370,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
   const NB = (root.NB = root.NB || {});
   const SYM = { sw: 34, sh: 10, bw: 10, bh: 22, stub: 12, up: 64, down: 54 }; // series symbol / shunt (vertical) symbol geometry
   const LABEL_RESERVE = 96;
-  const CFG = { nodeW: 200, rowGap: 24, colGapBase: 150, chanStep: 9, pad: 36, titleH: 46, lineH: 15, lineHc: 12.5, nodeMin: 124, stSlots: 0, portGap: 8, hopR: 4.5, grid: 24, offSrc: 0, offTgt: 8, offDum: 16, branchMaxBetween: 6 };
+  const CFG = { nodeW: 200, rowGap: 24, colGapBase: 150, chanStep: 14, pad: 36, titleH: 46, lineH: 15, lineHc: 12.5, nodeMin: 124, stSlots: 0, portGap: 8, hopR: 4.5, grid: 24, offSrc: 0, offTgt: 8, offDum: 16, branchMaxBetween: 6 };
   // Every horizontal run lives on one of three interleaved y-classes (grid 24): source ports ≡0, target ports ≡8, pass-through ≡16.
   // Different classes are ≥8px apart, so no two lines can touch even when they share an x-range.
 
@@ -1676,7 +1676,9 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
       };
       // ports of one side are grouped by pin family (SC2 / SD2 share the index 2; the same pin names stay together) and the families keep the crossing-minimising order
       const pinsOfX = (x) => (x.end === 'from' ? x.e.pinsA : x.e.pinsB) || [];
-      const famOf = (x) => { const p = pinsOfX(x), d = p.map((t) => (/^[A-Za-z_]+(\d+)$/.exec(String(t)) || [])[1]); return p.length && d.every((v) => v && v === d[0]) ? 'n' + d[0] : 'p' + p.slice().sort().join(','); };
+      // pins of one bus (SCL7 + SDA7, DP + DN …) stay next to each other even when they go to different parts: family = the nets with the pair token removed
+      const pairFam = (x) => { const sg = x.e.raw && x.e.raw.signals; if (!sg || !sg.length || !NB.trace || !NB.trace.pairKey) return null; const side = x.end === 'from' ? 'from' : 'to', ks = new Set(); for (const q of sg) { const nt = q[side] && q[side].net; if (!nt) return null; const k = NB.trace.pairKey(nt); if (k === nt) return null; ks.add(k); } return ks.size ? 'b' + [...ks].sort().join('|') : null; };
+      const famOf = (x) => { const pf = pairFam(x); if (pf) return pf; const p = pinsOfX(x), d = p.map((t) => (/^[A-Za-z_]+(\d+)$/.exec(String(t)) || [])[1]); return p.length && d.every((v) => v && v === d[0]) ? 'n' + d[0] : 'p' + p.slice().sort().join(','); };
       const yOfX = (x) => [x].concat(x.also || []).reduce((t, m) => t + otherY(m.e, m.end), 0) / (1 + (x.also || []).length);
       const grouped = (arr) => { const fam = new Map(); arr.forEach((x) => { const k = famOf(x); (fam.get(k) || fam.set(k, []).get(k)).push(x); });
         const gs = [...fam.values()].map((g) => ({ g, y: g.reduce((t, x) => t + yOfX(x), 0) / g.length })).sort((p, q) => p.y - q.y);
