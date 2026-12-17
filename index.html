@@ -3454,7 +3454,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
       if (bu === '_none' ? b.size : bu && !b.has(bu)) continue;
       if (q) { // 1 char: the ref / LOCATION must START with it (so "U" lists U…, not every part whose value contains a "u"); longer: substring in any field
         const rl = c.ref.toLowerCase(), ll = (c.location || '').toLowerCase();
-        const hit = rl.startsWith(q) || ll.startsWith(q) || (q.length >= 2 && (rl.includes(q) || (c.partNumber || '').toLowerCase().includes(q) || ll.includes(q) || (c.value || '').toLowerCase().includes(q))) || (q.length > 3 && c.pins.some((p) => p.net.toLowerCase().includes(q)));
+        const hit = rl.startsWith(q) || ll.startsWith(q) || (q.length >= 2 && (rl.includes(q) || (c.partNumber || '').toLowerCase().includes(q) || (c.partName || '').toLowerCase().includes(q) || ll.includes(q) || (c.value || '').toLowerCase().includes(q))) || (q.length > 3 && c.pins.some((p) => p.net.toLowerCase().includes(q)));
         if (!hit) continue;
       }
       total++; if (rows.length < 250) rows.push([c, b]);
@@ -3475,8 +3475,8 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     $('#hostRes').innerHTML = hr.map((h) => h.ok ? h.refs.slice(0, 4).map((r) => { const c = S.design.components[r]; return '<div class="ok">✓ ' + esc(h.q) + ' → <b>' + esc(r) + '</b> · ' + esc(c.partNumber) + ' · LOC ' + esc(c.location || '—') + ' <span class="mut">(' + h.by + ')</span></div>'; }).join('') : '<div class="bad">✗ ' + esc(h.q) + ' 找不到</div>').join('');
     const q = ($('#hostQ').value || '').toLowerCase();
     if (!q || !S.design) { $('#hostList').innerHTML = ''; return; }
-    const out = []; for (const c of Object.values(S.design.components)) { if (out.length >= 30) break; if (c.type.value === 'resistor' || c.type.value === 'capacitor') continue; if ((c.ref + ' ' + (c.location || '') + ' ' + (c.partNumber || '')).toLowerCase().includes(q)) out.push(c); }
-    $('#hostList').innerHTML = '<table>' + out.map((c) => '<tr class="clk" data-host="' + esc(c.ref) + '"><td>' + esc(c.ref) + '</td><td>' + esc(c.location) + '</td><td class="mut">' + esc(c.partNumber) + '</td></tr>').join('') + '</table>';
+    const out = []; for (const c of Object.values(S.design.components)) { if (out.length >= 30) break; if (c.type.value === 'resistor' || c.type.value === 'capacitor') continue; if ((c.ref + ' ' + (c.location || '') + ' ' + (c.partNumber || '') + ' ' + (c.value || '') + ' ' + (c.partName || '')).toLowerCase().includes(q)) out.push(c); }
+    $('#hostList').innerHTML = '<table>' + out.map((c) => '<tr class="clk" data-host="' + esc(c.ref) + '"><td>' + esc(c.ref) + '</td><td>' + esc(c.location) + '</td><td class="mut">' + esc(c.partNumber || c.partName) + '</td></tr>').join('') + '</table>';
   }
   function renderScope() {
     const sc = S.scope; document.querySelectorAll('input[name=scopeMode]').forEach((r) => (r.checked = r.value === sc.mode)); document.querySelectorAll('input[name=scopeNets]').forEach((r) => (r.checked = r.value === sc.nets));
@@ -3484,12 +3484,12 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     if ($('#leftComps').value !== sc.left) $('#leftComps').value = sc.left || ''; if ($('#rightComps').value !== sc.right) $('#rightComps').value = sc.right || '';
     const sideRes = (txt) => (!S.design ? '' : resolveHosts(txt).map((h) => h.ok ? h.refs.slice(0, 4).map((r) => '<div class="ok">✓ ' + esc(h.q) + ' → <b>' + esc(r) + '</b> · ' + esc(S.design.components[r].partNumber) + '</div>').join('') : '<div class="bad">✗ 找不到 ' + esc(h.q) + '</div>').join(''));
     $('#leftRes').innerHTML = sideRes(sc.left); $('#rightRes').innerHTML = sideRes(sc.right);
-    const bq = ($('#busCompQ').value || '').toLowerCase(); if (!bq || !S.design) $('#busCompList').innerHTML = ''; else { const o = []; for (const c of Object.values(S.design.components)) { if (o.length >= 30) break; if (['resistor', 'capacitor'].includes(c.type.value)) continue; if ((c.ref + ' ' + (c.location || '') + ' ' + (c.partNumber || '')).toLowerCase().includes(bq)) o.push(c); } $('#busCompList').innerHTML = '<table>' + o.map((c) => '<tr class="clk" data-bcomp="' + esc(c.ref) + '"><td>' + esc(c.ref) + '</td><td>' + esc(c.location) + '</td><td class="mut">' + esc(c.partNumber) + '</td><td><button data-side="left" data-r="' + esc(c.ref) + '">最左</button><button data-side="right" data-r="' + esc(c.ref) + '">最右</button></td></tr>').join('') + '</table>'; }
+    const bq = ($('#busCompQ').value || '').toLowerCase(); if (!bq || !S.design) $('#busCompList').innerHTML = ''; else { const o = []; for (const c of Object.values(S.design.components)) { if (o.length >= 30) break; if (['resistor', 'capacitor'].includes(c.type.value)) continue; if ((c.ref + ' ' + (c.location || '') + ' ' + (c.partNumber || '') + ' ' + (c.value || '') + ' ' + (c.partName || '')).toLowerCase().includes(bq)) o.push(c); } $('#busCompList').innerHTML = '<table>' + o.map((c) => '<tr class="clk" data-bcomp="' + esc(c.ref) + '"><td>' + esc(c.ref) + '</td><td>' + esc(c.location) + '</td><td class="mut">' + esc(c.partNumber) + '</td><td><button data-side="left" data-r="' + esc(c.ref) + '">最左</button><button data-side="right" data-r="' + esc(c.ref) + '">最右</button></td></tr>').join('') + '</table>'; }
     if ($('#comps').value !== sc.comps) $('#comps').value = sc.comps; $('#oneDiag').checked = !!S.oneDiag; $('#oneDiagRow').style.display = '';
     $('#compsRes').innerHTML = !S.design ? '' : resolveHosts(sc.comps).map((h) => h.ok ? h.refs.slice(0, 4).map((r) => { const c = S.design.components[r]; return '<div class="ok">✓ ' + esc(h.q) + ' → <b>' + esc(r) + '</b> · ' + esc(c.partNumber) + ' · LOC ' + esc(c.location || '—') + '</div>'; }).join('') : '<div class="bad">✗ ' + esc(h.q) + ' 找不到</div>').join('');
     const q = ($('#compQ').value || '').toLowerCase();
     if (!q || !S.design) { $('#compList').innerHTML = ''; return; }
-    const out = []; for (const c of Object.values(S.design.components)) { if (out.length >= 30) break; if (c.type.value === 'resistor' || c.type.value === 'capacitor') continue; if ((c.ref + ' ' + (c.location || '') + ' ' + (c.partNumber || '')).toLowerCase().includes(q)) out.push(c); }
+    const out = []; for (const c of Object.values(S.design.components)) { if (out.length >= 30) break; if (c.type.value === 'resistor' || c.type.value === 'capacitor') continue; if ((c.ref + ' ' + (c.location || '') + ' ' + (c.partNumber || '') + ' ' + (c.value || '') + ' ' + (c.partName || '')).toLowerCase().includes(q)) out.push(c); }
     $('#compList').innerHTML = '<table>' + out.map((c) => '<tr class="clk" data-comp="' + esc(c.ref) + '"><td>' + esc(c.ref) + '</td><td>' + esc(c.location) + '</td><td class="mut">' + esc(c.partNumber) + '</td></tr>').join('') + '</table>';
   }
   function renderIfaces() {
