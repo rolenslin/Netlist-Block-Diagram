@@ -376,6 +376,18 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     const chip = files.chip ? parseChip(files.chip, diag) : {};
     const cmdb = files.cmdb ? await parseCmdb(files.cmdb, diag) : null;
 
+    /* a property may sit in another section of a multi-section part (or at part level), or use a variant spelling: look in the first section,
+       then in all merged properties, then under alias names (case / space / underscore insensitive). Nothing is guessed from other text. */
+    const PN_KEYS = ['PART_NUMBER', 'PARTNUMBER', 'QPN', 'PART_NO', 'PART_NUM', 'PN', 'P_N', 'MPN', 'MFG_PART_NUMBER', 'MFR_PART_NUMBER', 'MANUFACTURER_PART_NUMBER', 'MFG_PN', 'MFR_PN', 'COMPANY_PN', 'ITEM_NUMBER'];
+    const VAL_KEYS = ['VALUE', 'VAL', 'PART_VALUE'], LOC_KEYS = ['LOCATION', 'LOC'];
+    const nk = (k) => String(k).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const pick = (first, props, keys) => {
+      for (const k of keys) if (first[k]) return first[k];
+      for (const k of keys) if (props[k]) return props[k];
+      const idx = {}; for (const k in props) if (props[k] && !(nk(k) in idx)) idx[nk(k)] = props[k];
+      for (const k of keys) if (idx[nk(k)]) return idx[nk(k)];
+      return null;
+    };
     const components = {};
     for (const p of P.parts) {
       if (components[p.ref]) diag.push({ level: 'error', msg: 'duplicate refdes in pstxprt: ' + p.ref });
@@ -384,11 +396,14 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
       for (const s of p.sections) for (const k in s.props) if (!(k in props)) props[k] = s.props[k];
       const pages = [...new Set(p.sections.map((s) => (/PAGE\d+/.exec(s.path || '') || [null])[0]).filter(Boolean))];
       components[p.ref] = {
-        ref: p.ref, partName: p.cdsPartName, partNumber: first.PART_NUMBER || null, value: first.VALUE || null,
-        location: first.LOCATION || null, type: guessType(p.ref), ni: isNI(props, p.cdsPartName), sections: p.sections, pages, pins: [], properties: props,
+        ref: p.ref, partName: p.cdsPartName, partNumber: pick(first, props, PN_KEYS), value: pick(first, props, VAL_KEYS),
+        location: pick(first, props, LOC_KEYS), type: guessType(p.ref), ni: isNI(props, p.cdsPartName), sections: p.sections, pages, pins: [], properties: props,
       };
     }
 
+    { const noPn = Object.values(components).filter((c) => !c.partNumber && c.type !== 'resistor' && c.type !== 'capacitor' && !/^(R|C|L|FB|TP)\d/i.test(c.ref));
+      if (noPn.length) { const keys = {}; noPn.forEach((c) => Object.keys(c.properties || {}).forEach((k) => (keys[k] = (keys[k] || 0) + 1)));
+        diag.push({ level: 'info', msg: 'pstxprt: ' + noPn.length + ' non-passive parts have no part-number property (e.g. ' + noPn.slice(0, 5).map((c) => c.ref).join(', ') + '); properties seen on them: ' + (Object.entries(keys).sort((x, y) => y[1] - x[1]).slice(0, 12).map(([k, n]) => k + ' ×' + n).join(', ') || '(none)') }); } }
     const nets = {}; const unknownRefs = new Set(); let pinCount = 0, noPinName = 0, dupPad = 0;
     const seen = new Set();
     for (const n of X.nets) {
@@ -3445,7 +3460,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
       total++; if (rows.length < 250) rows.push([c, b]);
     }
     $('#exCount').textContent = total.toLocaleString() + ' 個零件' + (total > 250 ? '（顯示前 250）' : '');
-    $('#exList').innerHTML = '<div style="max-height:34vh;overflow:auto"><table><tr><th>Ref</th><th>料號 / Value</th><th>LOC</th><th>Bus</th></tr>' + rows.map(([c, b]) => '<tr class="clk' + (S.exSel === c.ref ? ' on' : '') + '" data-ex="' + esc(c.ref) + '"><td>' + esc(c.ref) + '</td><td>' + esc(c.partNumber || c.value) + '<div class="mut">' + esc(c.partNumber ? c.value : '') + '</div></td><td class="mut">' + esc(c.location) + '</td><td class="mut">' + esc([...b].join(' ')) + '</td></tr>').join('') + '</table></div>';
+    $('#exList').innerHTML = '<div style="max-height:34vh;overflow:auto"><table><tr><th>Ref</th><th>料號 / Value</th><th>LOC</th><th>Bus</th></tr>' + rows.map(([c, b]) => '<tr class="clk' + (S.exSel === c.ref ? ' on' : '') + '" data-ex="' + esc(c.ref) + '"><td>' + esc(c.ref) + '</td><td>' + esc(c.partNumber || c.value || c.partName) + '<div class="mut">' + esc(c.partNumber ? c.value : (c.value && c.partName ? c.partName : '')) + '</div></td><td class="mut">' + esc(c.location) + '</td><td class="mut">' + esc([...b].join(' ')) + '</td></tr>').join('') + '</table></div>';
     exDetail();
   }
   function exDetail() {
