@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Netlist → Block Diagram v1.2（離線）</title>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Netlist → Block Diagram v1.3（離線）</title>
 <style>
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;font:13px/1.45 -apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;color:#1a202c;background:#fff;display:flex;flex-direction:column;overflow:hidden}
 .mut{color:#718096}.ok{color:#2f855a}.bad{color:#c53030}.warn{color:#b7791f}.error{color:#c53030}.info{color:#2b6cb0}
@@ -34,7 +34,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
 <div id="mbOverlay" hidden><div id="mbBox"><div id="mbBody"></div><div id="mbFoot"><span id="mbMsg"></span><button id="mbClose">取消</button><button id="mbGo" class="pri">完成，回主畫面選擇匯流排</button></div></div></div>
 <div id="mbProg" hidden role="dialog" aria-label="多板繪圖進度"><div id="mbProgBox"><div class="mbHead"><i id="mbSpin"></i><b>多板繪圖中</b><span id="mbProgPct">0%</span></div><div id="mbProgBar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div id="mbProgFill"></div><div id="mbProgStripe"></div></div><div id="mbProgText"></div><div class="mbTail"><span id="mbProgTime" class="mut"></span><button id="mbProgCancel">取消</button></div></div></div>
 <div id="dsOverlay" hidden><div id="dsBar"><button id="dsBack">← 返回 Block Diagram</button><button id="dsReload">以目前的 Block Diagram 重新載入</button><b>Offline Diagram Studio</b><span id="dsNote"></span><span class="sp" style="flex:1"></span><span style="opacity:.75">Studio 內的編輯不會寫回 Block Diagram；請用 Studio 的檔案功能另存</span></div><div id="dsBody"></div></div>
-<div id="toolbar"><h1>Netlist → Block Diagram</h1><span id="appVer" data-noi18n="1" title="版本 / Version" style="font-size:12px;font-weight:600;color:#2b6cb0;border:1px solid #bee3f8;background:#ebf8ff;border-radius:9px;padding:1px 8px;white-space:nowrap">v1.2</span>
+<div id="toolbar"><h1>Netlist → Block Diagram</h1><span id="appVer" data-noi18n="1" title="版本 / Version" style="font-size:12px;font-weight:600;color:#2b6cb0;border:1px solid #bee3f8;background:#ebf8ff;border-radius:9px;padding:1px 8px;white-space:nowrap">v1.3</span>
 <button id="btnImport" class="pri">匯入 Netlist</button><button id="btnGen" disabled class="pri">產生 Block Diagram</button><button id="btnMulti" class="pri" title="匯入多塊板子的網表，依指定的連接零件畫在同一頁">多板連接</button> <span id="viewSw" title="詳細：含串接／並接被動件、腳位名稱與完整 net 名稱；簡易：只畫方塊與匯流排拓樸（每條匯流排一條粗線＋標籤）"><label><input type="radio" name="viewMode" value="detail" checked> 詳細</label> <label><input type="radio" name="viewMode" value="simple"> 簡易拓樸</label></span> 
 <button id="btnDrawio" disabled>匯出 Draw.io</button><button id="btnVisio" disabled>匯出 Visio</button><button id="btnReset">重設專案</button><button id="btnStudio" disabled data-noi18n="1" class="pri" title="在內建的 Offline Diagram Studio 中編輯目前產生的 Block Diagram（所有分頁）/ Edit the generated diagram (all pages) in the built-in Offline Diagram Studio">Edit by Diagram Studio Tool</button>
 <span class="sp"></span><span id="srcinfo"></span><span id="status"></span><button id="langBtn" data-noi18n="1" title="Switch to English / 切換成英文">English</button><input type="file" id="files" multiple hidden></div>
@@ -1514,7 +1514,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     const m = opts && opts.tags && !opts.simple ? tagged(design, tr, iface, opts) : untagged(design, tr, iface, opts);
     if (m && !(opts && opts.simple)) {
       const real = m.nodes.filter((n) => !n.junction), before = annotate(m.edges, real).stationFail, keep = m.edges.map((e) => [e.pts.map((p) => p.slice()), (e.forks || []).map((p) => p.slice())]);
-      separate(m); let a = annotate(m.edges, real);
+      flatten(m); separate(m); let a = annotate(m.edges, real);
       if (a.stationFail > before) { m.edges.forEach((e, i) => { e.pts = keep[i][0]; e.forks = keep[i][1]; }); a = annotate(m.edges, real); } // never at the price of a part losing its place
       m.crossings = a.crossings; m.stationFail = a.stationFail; m.forcedEdges = m.edges.filter((e) => e.forcedSt).map((e) => e.id);
       m.edges.forEach((e) => { const b = m.base.edges[e.id]; if (b) b.pts = e.pts.map((p) => p.slice()); });
@@ -1688,6 +1688,36 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     Object.values(m.base.edges).forEach((b) => { b.pts.forEach(P); if (b.ptsFull) b.ptsFull.forEach(P); if (b.jx != null) b.jx += dx; });
     m.edges.forEach((e) => { e.pts.forEach(P); (e.hops || []).forEach(P); (e.forks || []).forEach(P); if (e.ptsFull) e.ptsFull.forEach(P); if (e.jx != null) e.jx += dx;
       (e.stations || []).forEach((st) => { st.x += dx; st.y += dy; }); (e.segLabels || []).forEach((g) => { g.xr += dx; g.y += dy; }); });
+  }
+  /* A level piece that lies beyond both of its neighbours (the line goes down and comes back up, or the reverse) is a detour: the lane a long line was
+     given in one column has nothing to do with the lanes around it.  It is pulled back towards the nearer neighbour as far as it stays clear of blocks,
+     parts and the level pieces of other lines.  The upright pieces only get shorter, so they cannot run into anything new. */
+  function flatten(model) {
+    const E = model.edges.filter((e) => !e.link && !e.lateral), real = model.nodes.filter((n) => !n.junction);
+    const parts = model.edges.flatMap((e) => (e.stations || []).map((st) => ({ st, x0: st.x - 4, x1: st.x + (st.w || 0) + 4, y0: st.y - (st.kind === 'shunt' && st.dir === 'up' ? SYM.up : 14), y1: st.y + (st.kind === 'shunt' && st.dir !== 'up' ? SYM.down : 14) })));
+    const sameNet = (a, b) => a === b || (a.share && a.share === b.share) || (a.nets || []).some((n) => (b.nets || []).includes(n));
+    const level = (p, q) => Math.abs(p[1] - q[1]) < 0.5, over = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+    const tidy = (e) => { const o = []; for (const p of e.pts) { const l = o[o.length - 1]; if (l && Math.abs(l[0] - p[0]) < 0.5 && Math.abs(l[1] - p[1]) < 0.5) continue; const k = o[o.length - 2]; if (k && ((level(k, l) && level(l, p)) || (Math.abs(k[0] - l[0]) < 0.5 && Math.abs(l[0] - p[0]) < 0.5))) o.pop(); o.push(p); } e.pts = o; };
+    for (let pass = 0; pass < 8; pass++) {
+      let moved = 0;
+      for (const e of E) for (let i = 1; i + 2 < e.pts.length; i++) {
+        const p0 = e.pts[i - 1], a = e.pts[i], b = e.pts[i + 1], p3 = e.pts[i + 2], y = a[1];
+        if (!level(a, b) || Math.abs(p0[0] - a[0]) > 0.5 || Math.abs(p3[0] - b[0]) > 0.5) continue;
+        if ((p0[1] - y) * (p3[1] - y) <= 0.25) continue;
+        const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), to = Math.abs(p0[1] - y) < Math.abs(p3[1] - y) ? p0[1] : p3[1];
+        if ((e.stations || []).some((st) => Math.abs(st.y - y) < 0.5 && over(st.x, st.x + (st.w || 1), x0, x1) > 0)) continue; // parts keep their place
+        if ((e.forks || []).some((f) => Math.abs(f[1] - y) < 0.5 && f[0] >= x0 - 0.5 && f[0] <= x1 + 0.5)) continue;
+        if (model.edges.some((f) => f !== e && sameNet(e, f) && f.pts.some((q, k) => k + 1 < f.pts.length && level(q, f.pts[k + 1]) && Math.abs(q[1] - y) < 0.5 && over(x0, x1, Math.min(q[0], f.pts[k + 1][0]), Math.max(q[0], f.pts[k + 1][0])) > 0.5))) continue; // a piece shared with a branch stays put
+        const free = (ny) => !real.some((n) => ny > n.y - 6 && ny < n.y + n.h + 6 && over(x0, x1, n.x - 2, n.x + n.w + 2) > 0)
+          && !parts.some((q) => ny > q.y0 && ny < q.y1 && over(x0, x1, q.x0, q.x1) > 0)
+          && !model.edges.some((f) => f !== e && f.pts.some((q, k) => k + 1 < f.pts.length && level(q, f.pts[k + 1]) && Math.abs(q[1] - ny) < (sameNet(e, f) ? 0.5 : 12) && over(x0, x1, Math.min(q[0], f.pts[k + 1][0]), Math.max(q[0], f.pts[k + 1][0])) > 6));
+        const step = y > to ? 12 : -12; let ny = null;
+        for (let v = to; (y - v) * step > 0; v += step) if (free(v)) { ny = v; break; }
+        if (ny == null) continue;
+        a[1] = ny; b[1] = ny; tidy(e); moved++; break;
+      }
+      if (!moved) break;
+    }
   }
   /* Lines of different nets must not lie on one another.  Where two do, one upright piece (with everything that shares it) is moved sideways a
      little, as long as that removes overlap and it neither creates a new one nor runs into a block. */
