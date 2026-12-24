@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Netlist → Block Diagram v1.3（離線）</title>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Netlist → Block Diagram v1.4（離線）</title>
 <style>
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;font:13px/1.45 -apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;color:#1a202c;background:#fff;display:flex;flex-direction:column;overflow:hidden}
 .mut{color:#718096}.ok{color:#2f855a}.bad{color:#c53030}.warn{color:#b7791f}.error{color:#c53030}.info{color:#2b6cb0}
@@ -34,7 +34,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
 <div id="mbOverlay" hidden><div id="mbBox"><div id="mbBody"></div><div id="mbFoot"><span id="mbMsg"></span><button id="mbClose">取消</button><button id="mbGo" class="pri">完成，回主畫面選擇匯流排</button></div></div></div>
 <div id="mbProg" hidden role="dialog" aria-label="多板繪圖進度"><div id="mbProgBox"><div class="mbHead"><i id="mbSpin"></i><b>多板繪圖中</b><span id="mbProgPct">0%</span></div><div id="mbProgBar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div id="mbProgFill"></div><div id="mbProgStripe"></div></div><div id="mbProgText"></div><div class="mbTail"><span id="mbProgTime" class="mut"></span><button id="mbProgCancel">取消</button></div></div></div>
 <div id="dsOverlay" hidden><div id="dsBar"><button id="dsBack">← 返回 Block Diagram</button><button id="dsReload">以目前的 Block Diagram 重新載入</button><b>Offline Diagram Studio</b><span id="dsNote"></span><span class="sp" style="flex:1"></span><span style="opacity:.75">Studio 內的編輯不會寫回 Block Diagram；請用 Studio 的檔案功能另存</span></div><div id="dsBody"></div></div>
-<div id="toolbar"><h1>Netlist → Block Diagram</h1><span id="appVer" data-noi18n="1" title="版本 / Version" style="font-size:12px;font-weight:600;color:#2b6cb0;border:1px solid #bee3f8;background:#ebf8ff;border-radius:9px;padding:1px 8px;white-space:nowrap">v1.3</span>
+<div id="toolbar"><h1>Netlist → Block Diagram</h1><span id="appVer" data-noi18n="1" title="版本 / Version" style="font-size:12px;font-weight:600;color:#2b6cb0;border:1px solid #bee3f8;background:#ebf8ff;border-radius:9px;padding:1px 8px;white-space:nowrap">v1.4</span>
 <button id="btnImport" class="pri">匯入 Netlist</button><button id="btnGen" disabled class="pri">產生 Block Diagram</button><button id="btnMulti" class="pri" title="匯入多塊板子的網表，依指定的連接零件畫在同一頁">多板連接</button> <span id="viewSw" title="詳細：含串接／並接被動件、腳位名稱與完整 net 名稱；簡易：只畫方塊與匯流排拓樸（每條匯流排一條粗線＋標籤）"><label><input type="radio" name="viewMode" value="detail" checked> 詳細</label> <label><input type="radio" name="viewMode" value="simple"> 簡易拓樸</label></span> 
 <button id="btnDrawio" disabled>匯出 Draw.io</button><button id="btnVisio" disabled>匯出 Visio</button><button id="btnReset">重設專案</button><button id="btnStudio" disabled data-noi18n="1" class="pri" title="在內建的 Offline Diagram Studio 中編輯目前產生的 Block Diagram（所有分頁）/ Edit the generated diagram (all pages) in the built-in Offline Diagram Studio">Edit by Diagram Studio Tool</button>
 <span class="sp"></span><span id="srcinfo"></span><span id="status"></span><button id="langBtn" data-noi18n="1" title="Switch to English / 切換成英文">English</button><input type="file" id="files" multiple hidden></div>
@@ -1514,8 +1514,10 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     const m = opts && opts.tags && !opts.simple ? tagged(design, tr, iface, opts) : untagged(design, tr, iface, opts);
     if (m && !(opts && opts.simple)) {
       const real = m.nodes.filter((n) => !n.junction), before = annotate(m.edges, real).stationFail, keep = m.edges.map((e) => [e.pts.map((p) => p.slice()), (e.forks || []).map((p) => p.slice())]);
-      flatten(m); separate(m); let a = annotate(m.edges, real);
-      if (a.stationFail > before) { m.edges.forEach((e, i) => { e.pts = keep[i][0]; e.forks = keep[i][1]; }); a = annotate(m.edges, real); } // never at the price of a part losing its place
+      flatten(m);
+      if (annotate(m.edges, real).stationFail > before) m.edges.forEach((e, i) => { e.pts = keep[i][0]; e.forks = keep[i][1]; }); // never at the price of a part losing its place
+      separate(m); // always: lines of different nets must never lie on one another
+      const a = bundlePairs(m, real); // last: the two halves of a pair travel together
       m.crossings = a.crossings; m.stationFail = a.stationFail; m.forcedEdges = m.edges.filter((e) => e.forcedSt).map((e) => e.id);
       m.edges.forEach((e) => { const b = m.base.edges[e.id]; if (b) b.pts = e.pts.map((p) => p.slice()); });
     }
@@ -1724,7 +1726,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
   const SHIFTS = Array.from({ length: 96 }, (_, i) => [6 * (i + 1), -6 * (i + 1)]).flat();
   function separate(model) {
     const E = model.edges.filter((e) => !e.link), real = model.nodes.filter((n) => !n.junction);
-    const same = (a, b) => a === b || (a.share && a.share === b.share) || a.branch || b.branch || (a.from === b.from && String(a.pinsA) === String(b.pinsA)) || (a.to === b.to && String(a.pinsB) === String(b.pinsB)) || (a.nets || []).some((n) => (b.nets || []).includes(n));
+    const same = (a, b) => a === b || (a.share && a.share === b.share) || (a.branch && (a.branch.trunk === b.id || (b.branch && a.branch.trunk === b.branch.trunk))) || (b.branch && b.branch.trunk === a.id) || (a.from === b.from && String(a.pinsA) === String(b.pinsA)) || (a.to === b.to && String(a.pinsB) === String(b.pinsB)) || (a.nets || []).some((n) => (b.nets || []).includes(n));
     const segsOf = (e) => e.pts.slice(0, -1).map((p, i) => ({ e, i, a: p, b: e.pts[i + 1] }));
     const hit = (s, t) => { if (same(s.e, t.e)) return false; for (const [k, o] of [[1, 0], [0, 1]]) { if (Math.abs(s.a[k] - s.b[k]) < 0.5 && Math.abs(t.a[k] - t.b[k]) < 0.5 && Math.abs(s.a[k] - t.a[k]) < 3 && Math.min(Math.max(s.a[o], s.b[o]), Math.max(t.a[o], t.b[o])) - Math.max(Math.min(s.a[o], s.b[o]), Math.min(t.a[o], t.b[o])) > 6) return true; } return false; };
     for (let round = 0; round < 4; round++) {
@@ -1761,13 +1763,132 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
           }
         }
       }
-      // what is left are level pieces: a line leaving a pin lies on one arriving at another pin of the same height.  That pin moves a few px
+      // level pieces between two bends (typical: two lines routed around the same block in the same channel): one of them gets its own height
+      for (const [s0, t0] of bad) {
+        if (!hit({ e: s0.e, a: s0.e.pts[s0.i], b: s0.e.pts[s0.i + 1] }, { e: t0.e, a: t0.e.pts[t0.i], b: t0.e.pts[t0.i + 1] })) continue;
+        if (moveLevel(model, E, real, hit, t0) || moveLevel(model, E, real, hit, s0)) moved++;
+      }
+      // what is left: a line leaving a pin lies on one arriving at another pin of the same height.  That pin moves a few px
       for (const [s0, t0] of bad) {
         if (!hit({ e: s0.e, a: s0.e.pts[s0.i], b: s0.e.pts[s0.i + 1] }, { e: t0.e, a: t0.e.pts[t0.i], b: t0.e.pts[t0.i + 1] })) continue;
         if (movePort(model, E, hit, s0) || movePort(model, E, hit, t0)) moved++;
       }
       if (!moved) return;
     }
+  }
+  /* The two lines of a pair (SCL / SDA, DP / DN …) between the same two places travel together: one leads, the other keeps its own two ends
+     and runs parallel to it (PAIR px beside it) in between.  Taken only when it adds no overlap, runs through no block and costs no part its place. */
+  const PAIR = 12;
+  function beside(P, d, S, E) {
+    const n = P.length; if (n < 4) return null;
+    const dir = P.slice(0, -1).map((a, i) => { const b = P[i + 1]; return Math.abs(a[1] - b[1]) < 0.5 ? [Math.sign(b[0] - a[0]), 0] : Math.abs(a[0] - b[0]) < 0.5 ? [0, Math.sign(b[1] - a[1])] : null; });
+    if (dir.some((v, i) => !v || (i && !v[0] === !dir[i - 1][0])) || !dir[0][0] || !dir[n - 2][0]) return null;
+    const at = dir.map((v, i) => (v[0] ? (i === 0 ? S[1] : i === n - 2 ? E[1] : P[i][1] + v[0] * d) : P[i][0] - v[1] * d));
+    const Q = [S.slice()]; for (let i = 1; i <= n - 2; i++) Q.push(dir[i - 1][0] ? [at[i], at[i - 1]] : [at[i - 1], at[i]]); Q.push(E.slice());
+    for (let i = 0; i + 1 < n; i++) if (dir[i][0] && (Q[i + 1][0] - Q[i][0]) * dir[i][0] < 4) return null; // a run would turn round
+    return dedupe(Q);
+  }
+  /* before the layout: which lines (by the key they share a channel with) are mates and must use one channel together → { id, i (position in it), n } */
+  function pairLanes(edges) {
+    const key = NB.trace && NB.trace.pairKey, out = new Map(); if (!key) return out;
+    const up = new Map(), find = (x) => { while (up.has(x)) x = up.get(x); return x; }, groups = new Map(), lane = (e) => e.share || e.id;
+    const netsOf = (e) => [...new Set(e.raw.signals.map((s) => s.from.net))];
+    for (const e of edges) { if (e.lateral || e.b - e.a < 2) continue; const nets = netsOf(e); if (!nets.length || nets.length > 3) continue; // a merged bus line (PCIe lanes …) is already one line
+      const k = e.a + '\u0001' + e.b + '\u0001' + (isJct(e.to) ? '~J' : e.to) + '\u0001' + (isJct(e.from) ? '~J' : e.from) + '\u0001' + [...new Set(e.raw.signals.map((s) => s.to.ref))].sort().join(',') + '\u0001' + [...new Set(nets.map((x) => key(x)))].sort().join(',');
+      (groups.get(k) || groups.set(k, []).get(k)).push({ e, nets }); }
+    const members = new Map(); // root → lane keys
+    for (const g of groups.values()) {
+      if (g.length < 2 || !g.every((a, i) => g.every((b, j) => i === j || !a.nets.some((x) => b.nets.includes(x))))) continue;
+      for (const m of g.slice(1)) { const a = find(lane(g[0].e)), b = find(lane(m.e)); if (a === b) continue;
+        const all = (members.get(a) || [a]).concat(members.get(b) || [b]); if (all.length > 4) continue; up.set(b, a); members.set(a, all); members.delete(b); }
+    }
+    for (const [root, list] of members) list.sort().forEach((k, i) => out.set(k, { id: 'P:' + root, i, n: list.length }));
+    return out;
+  }
+  function pairGroups(edges) {
+    const key = NB.trace && NB.trace.pairKey; if (!key) return [];
+    // mates: the same kind of ends, serving the same parts, on nets that only differ in the SDA/SCL, P/N … of their names
+    const end = (id) => (isJct(id) ? '~J' : id), groups = new Map();
+    for (const e of edges) { if (e.link || !(e.nets || []).length) continue;
+      const serves = [...new Set((e.connections || []).map((c) => c.from.ref + ">" + c.to.ref))].sort().join(',');
+      const k = end(e.from) + '\u0001' + end(e.to) + '\u0001' + serves + '\u0001' + [...new Set(e.nets.map((x) => key(x)))].sort().join(',');
+      (groups.get(k) || groups.set(k, []).get(k)).push(e); }
+    return [...groups.values()].filter((g) => g.length > 1 && g.length <= 4 && g.every((a, i) => g.every((b, j) => i === j || !a.nets.some((x) => b.nets.includes(x)))));
+  }
+  /* routes beside P: along all of it if possible, else joining it at a later bend or leaving it at an earlier one (the two halves then start or end at different places) */
+  function* alongside(P, d, S, E) {
+    const n = P.length, cuts = [];
+    for (let a = 0; a + 3 < n; a++) for (let b = n; b >= a + 4; b--) cuts.push([a, b]);
+    cuts.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]) || p[0] - q[0]);
+    for (const [a, b] of cuts.slice(0, 12)) { const Q = beside(P.slice(a, b), d, S, E); if (Q) yield Q; }
+    // the other half ends at another height: stay beside to the very end and only there turn off to its own pin
+    const y = P[n - 1][1], down = Math.sign(E[1] - y - d), way = Math.sign(P[n - 1][0] - P[n - 2][0]);
+    if (n >= 4 && down && way) for (const back of [24, 36, 52, 72, 104, 168]) {
+      const x = E[0] - way * back; if ((x - P[n - 2][0]) * way < 24) continue;
+      const Q = beside(P.slice(0, n - 1).concat([[x, y], [x, y + down], [E[0], y + down]]), d, S, E); if (Q) yield Q;
+    }
+  }
+  function bundlePairs(model, real) {
+    let a = annotate(model.edges, real);
+    const trunks = new Set(model.edges.filter((e) => e.branch).map((e) => e.branch.trunk));
+    const segs = (e, P) => P.slice(0, -1).map((p, i) => ({ e, i, a: p, b: P[i + 1] }));
+    const length = (P) => P.slice(1).reduce((t, p, i) => t + Math.abs(p[0] - P[i][0]) + Math.abs(p[1] - P[i][1]), 0);
+    const lies = (s, t) => [[1, 0], [0, 1]].some(([k, o]) => Math.abs(s.a[k] - s.b[k]) < 0.5 && Math.abs(t.a[k] - t.b[k]) < 0.5 && Math.abs(s.a[k] - t.a[k]) < 4 && Math.min(Math.max(s.a[o], s.b[o]), Math.max(t.a[o], t.b[o])) - Math.max(Math.min(s.a[o], s.b[o]), Math.min(t.a[o], t.b[o])) > 6);
+    const clashes = (e, P) => { const mine = segs(e, P); return model.edges.reduce((c, f) => { if (f === e || f.link || (e.share && f.share === e.share) || (f.nets || []).some((x) => (e.nets || []).includes(x))) return c; const theirs = segs(f, f.pts); return c + mine.reduce((n, s) => n + theirs.filter((t) => lies(s, t)).length, 0); }, 0); };
+    const changed = [];
+    for (const g of pairGroups(model.edges)) {
+      if (g.some((e) => e.branch || trunks.has(e.id))) continue;
+      const order = g.slice().sort((p, q) => length(p.pts) - length(q.pts)), done = [];
+      for (const lead of order) { if (done.length) break;
+        let slot = 0;
+        for (const f of order) { if (f === lead) continue;
+          const S = f.pts[0], E = f.pts[f.pts.length - 1], side = Math.sign(S[1] - lead.pts[0][1]) || Math.sign(E[1] - lead.pts[lead.pts.length - 1][1]) || 1;
+          let taken = false;
+          for (const d of [side, -side, 2 * side, -2 * side, 3 * side, -3 * side]) {
+            for (const Q of alongside(lead.pts, d * PAIR, S, E)) {
+              const keep = f.pts, was = clashes(f, keep), crossed = crossesNode(model, f); f.pts = Q;
+              if ((crossed || !crossesNode(model, f)) && clashes(f, Q) <= was) { changed.push({ f, keep, was, forks: f.forks, forced: f.forcedSt }); f.forks = []; done.push(f); taken = true; break; }
+              f.pts = keep;
+            }
+            if (taken) break;
+          }
+        }
+      }
+    }
+    if (!changed.length) return a;
+    const undo = (c) => { c.f.pts = c.keep; c.f.forks = c.forks; c.off = true; };
+    for (let pass = 0; pass < 12; pass++) {
+      a = annotate(model.edges, real);
+      // taken back: a part lost its place, or (because a neighbour was taken back) the line now lies on another one
+      const bad = changed.filter((c) => !c.off && ((c.f.forcedSt && !c.forced) || clashes(c.f, c.f.pts) > c.was)); if (!bad.length) break;
+      bad.forEach(undo);
+    }
+    separate(model); a = annotate(model.edges, real);
+    return a;
+  }
+  function moveLevel(model, E, real, hit, q) {
+    const e = q.e, i = q.i; if (i < 1 || i + 2 >= e.pts.length) return false;
+    const a = e.pts[i], b = e.pts[i + 1], y = a[1]; if (Math.abs(b[1] - y) > 0.5) return false;
+    const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]);
+    const group = E.filter((o) => o === e || (e.share && o.share === e.share));
+    const pts = group.flatMap((o) => o.pts.filter((p, j) => j > 0 && j < o.pts.length - 1 && Math.abs(p[1] - y) < 0.5 && p[0] >= x0 - 0.5 && p[0] <= x1 + 0.5));
+    const segs = (o) => o.pts.slice(0, -1).map((p, j) => ({ e: o, i: j, a: p, b: o.pts[j + 1] }));
+    const others = E.filter((o) => !group.includes(o)).flatMap(segs), count = () => group.flatMap(segs).reduce((c, s) => c + others.filter((t) => hit(s, t)).length, 0);
+    const before = count(); if (!before) return false;
+    const carried = [...new Set(group.flatMap((o) => (o.stations || []).filter((st) => Math.abs(st.y - y) < 0.5 && st.x + (st.w || 0) > x0 && st.x < x1)))];
+    const boxes = () => group.reduce((c, o) => c + (crossesNode(model, o) ? 1 : 0), 0), crossed = boxes();
+    for (const d of SHIFTS) {
+      const ny = y + d * 2; // 12px per step: far enough apart to tell the two lines from each other
+      if (real.some((n) => ny > n.y - 6 && ny < n.y + n.h + 6 && x1 > n.x && x0 < n.x + n.w)) continue;
+      pts.forEach((p) => (p[1] = ny));
+      if (count() < before && boxes() <= crossed) {
+        carried.forEach((st) => (st.y = ny));
+        group.flatMap((o) => o.forks || []).forEach((f) => { if (Math.abs(f[1] - y) < 0.5 && f[0] >= x0 - 0.5 && f[0] <= x1 + 0.5) f[1] = ny; });
+        return true;
+      }
+      pts.forEach((p) => (p[1] = y));
+    }
+    return false;
   }
   function movePort(model, E, hit, q) {
     const n0 = q.e.pts.length; if (n0 < 3 || (q.i !== 0 && q.i !== n0 - 2)) return false;
@@ -2113,15 +2234,18 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     const maxCol = Math.max(0, ...Object.values(nodes).map((n) => n.col));
     const cols = Array.from({ length: maxCol + 1 }, () => []);
     Object.values(nodes).forEach((n) => cols[n.col].push(n));
+    // the two halves of a pair (SDA / SCL, DP / DN …) get ONE channel through the columns in between and run beside each other in it
+    const lanes = pairLanes(edges), laneOf = (e) => { const L = lanes.get(e.share || e.id); return L ? L.id : e.share || e.id; };
     for (const e of edges) {
       e.chain = [e.from];
-      if (!e.lateral) for (let c = e.a + 1; c < e.b; c++) { const id = 'd:' + (e.share || e.id) + ':' + c; if (!nodes[id]) { const d = { id, kind: 'dummy', col: c, w: 0, h: Math.max(14, e.width + 8, opts.bump && opts.bump.get(e.id) ? CFG.grid * opts.bump.get(e.id) : 0), edge: e.id }; cols[c].push(d); nodes[id] = d; } e.chain.push(id); }
+      if (!e.lateral) for (let c = e.a + 1; c < e.b; c++) { const id = 'd:' + laneOf(e) + ':' + c; if (!nodes[id]) { const d = { id, kind: 'dummy', col: c, w: 0, h: Math.max(14, e.width + 8, opts.bump && opts.bump.get(e.id) ? CFG.grid * opts.bump.get(e.id) : 0), edge: e.id }; cols[c].push(d); nodes[id] = d; } e.chain.push(id); }
       e.chain.push(e.to);
     }
     // ---- block height from the number of lines attached to each side
     for (const e of edges) e.slots = (opts.bump && opts.bump.get(e.id) > 2 ? opts.bump.get(e.id) - 2 : 0) + Math.max(CFG.stSlots === 0 && (!opts.bump || (opts.bump.get(e.id) || 0) < 2) ? (opts.bump && opts.bump.get(e.id) === 1 ? 2 : 1) : e.stations.some((x) => x.kind === 'shunt') ? 3 : e.stations.length ? 2 : 1, Math.ceil(((e.labelLines || e.label.length) * 10.5 + 12) / CFG.grid)); // grid slots a line end needs (room for its branches / labels)
     // a lane that carries parts keeps their room above and below, wherever the line is moved to
     for (const e of edges) if (e.stations.length) for (const id of e.chain.slice(1, -1)) if (nodes[id] && nodes[id].kind === 'dummy') nodes[id].h = Math.max(nodes[id].h, e.slots * CFG.grid - 10);
+    for (const e of edges) { const L = lanes.get(e.share || e.id); const gp = L && edges.some((o) => (lanes.get(o.share || o.id) || {}).id === L.id && o.stations.length) ? 28 : PAIR; e.laneOff = L ? (L.i - (L.n - 1) / 2) * gp : 0; if (L) for (const id of e.chain.slice(1, -1)) if (nodes[id] && nodes[id].kind === 'dummy') nodes[id].h = Math.max(nodes[id].h, (L.n - 1) * gp + 14 + (gp > PAIR ? e.slots * CFG.grid - 10 : 0)); }
     const pinSlots = (x) => { const t = pinText(x.end === 'from' ? x.e.pinsA : x.e.pinsB); if (!t) return 1; const N = nodes[x.end === 'from' ? x.e.from : x.e.to] || {}, side = x.end === 'from' || x.e.lateral ? 'R' : 'L'; const n = Math.min(opts.simple ? 2 : 99, wrapPin(t, N.pc ? N.pc[side] : Math.max(12, Math.floor((N.w - 14 || CFG.nodeW - 14) / 5.4))).length); return Math.ceil((14 + (n - 1) * 10 + 4) / CFG.grid); };
     const slot1 = (x) => Math.max(x.end === 'to' && !x.e.lateral ? x.e.slots : opts.bump && (opts.bump.get(x.e.id) || 0) >= 3 && !x.e.lateral ? 3 : 1, pinSlots(x)); // a line still short of room is also spaced out where it starts
     const slotOf = (x) => Math.max(slot1(x), ...(x.also || []).map(slot1)); // only the target end carries the symbols; a pin box with several lines needs room too
@@ -2254,7 +2378,8 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     /* consecutive line ends of one pair family form a unit: the re-ordering steps below move a unit as a whole, never pull it apart */
     const unitsOf = (arr) => arr.reduce((u, x) => { const k = pairFam(x), last = u[u.length - 1]; if (k && last && last.k === k) last.xs.push(x); else u.push({ k, xs: [x] }); return u; }, []);
     const relay = [];
-    const otherY = (e, end) => cy(nodes[end === 'from' ? e.chain[1] : e.chain[e.chain.length - 2]] || nodes[e.to]);
+    const laneY = (e, id) => cy(nodes[id]) + (nodes[id].kind === 'dummy' ? e.laneOff || 0 : 0); // where THIS line runs in a shared channel
+    const otherY = (e, end) => { const id = end === 'from' ? e.chain[1] : e.chain[e.chain.length - 2]; return nodes[id] ? laneY(e, id) : cy(nodes[e.to]); };
     for (const n of Object.values(nodes)) {
       if (n.kind !== 'node') continue; const L = sideLoad[n.id] || { L: [], R: [] };
       if (n.junction) { let at = 0; L.L.slice().sort((p, q) => otherY(p.e, p.end) - otherY(q.e, q.end)).forEach((x) => { if (x.e.lateral) (portLat[x.e.id] = portLat[x.e.id] || {})[x.end] = cy(n); else { portIn[x.e.id] = cy(n) + at * CFG.grid; at += slotOf(x); } }); L.R.forEach((x) => [x].concat(x.also || []).forEach((m) => { if (m.e.lateral) (portLat[m.e.id] = portLat[m.e.id] || {})[m.end] = cy(n); else portOut[m.e.id] = cy(n); })); continue; }
@@ -2282,7 +2407,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     /* the arriving pins of a block follow the order in which their lines actually leave (pin height or last lane), so lines do not swap places on the way in.
        The pin-family grouping above knows names only: on a connector with generic pin names (REFCLKN0 / REFCLKP0) it put two SPI lines the wrong way round */
     relay.sort((a, b) => a.col - b.col).forEach(({ li, lay }) => {
-      const at = (x) => (x.e.lateral ? null : x.e.chain.length > 2 ? cy(nodes[x.e.chain[x.e.chain.length - 2]]) : portOut[x.e.id]);
+      const at = (x) => (x.e.lateral ? null : x.e.chain.length > 2 ? laneY(x.e, x.e.chain[x.e.chain.length - 2]) : portOut[x.e.id]);
       const units = unitsOf(li), movable = (u) => u.xs.every((x) => at(x) != null), mean = (u) => u.xs.reduce((t, x) => t + at(x), 0) / u.xs.length;
       units.forEach((u) => { if (movable(u)) u.xs.sort((p, q) => at(p) - at(q)); });
       const free = units.filter(movable).sort((p, q) => mean(p) - mean(q)); let k = 0;
@@ -2343,8 +2468,8 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
         const byY = (p, q) => p.map[p.x.e.id] - q.map[q.x.e.id];
         ends[n.id] = { R: uniq(L.R.filter((x) => !x.e.lateral), portOut).concat(uniq(L.R.filter((x) => x.e.lateral), latR), uniq(L.L.filter((x) => x.e.lateral && x.e.to !== x.e.from), latL)).sort(byY), L: uniq(L.L.filter((x) => !x.e.lateral), portIn), h0: n.h };
       }
-      const yAtNext = (e) => (e.chain.length > 2 ? cy(nodes[e.chain[1]]) : portIn[e.id]);
-      const yAtPrev = (e) => (e.chain.length > 2 ? cy(nodes[e.chain[e.chain.length - 2]]) : portOut[e.id]);
+      const yAtNext = (e) => (e.chain.length > 2 ? laneY(e, e.chain[1]) : portIn[e.id]);
+      const yAtPrev = (e) => (e.chain.length > 2 ? laneY(e, e.chain[e.chain.length - 2]) : portOut[e.id]);
       const targets = (p, side) => p.ids.map((e) => (side === 'R' ? yAtNext(e) : yAtPrev(e))).filter((v) => v != null);
       const med = (obs) => { obs.sort((a, b) => a[0] - b[0]); const half = obs.reduce((t, o) => t + o[1], 0) / 2; let acc = 0; for (const o of obs) { acc += o[1]; if (acc >= half - 1e-9) return o[0]; } return 0; };
       const through = {}; // lane → its line
@@ -2448,7 +2573,7 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
       if (n.kind !== 'node' || n.junction || hint[n.id]) continue;
       const map = side === 'R' ? portOut : portIn;
       const ends = (sideLoad[n.id] || { L: [], R: [] })[side].filter((x) => !x.e.lateral && map[x.e.id] != null).sort((p, q) => map[p.e.id] - map[q.e.id]);
-      const info = new Map(ends.map((x) => { const ids = [x].concat(x.also || []).map((m) => m.e), next = ids.map((e) => (e.chain.length > 2 ? cy(nodes[e.chain[side === 'R' ? 1 : e.chain.length - 2]]) : side === 'R' ? portIn[e.id] : portOut[e.id])).filter((y) => y != null);
+      const info = new Map(ends.map((x) => { const ids = [x].concat(x.also || []).map((m) => m.e), next = ids.map((e) => (e.chain.length > 2 ? laneY(e, e.chain[side === 'R' ? 1 : e.chain.length - 2]) : side === 'R' ? portIn[e.id] : portOut[e.id])).filter((y) => y != null);
         return [x, { ids, at: next.length ? next.reduce((t, y) => t + y, 0) / next.length : null, y: map[x.e.id], slot: slotOf(x) }]; }));
       const groups = new Map();
       for (const u of unitsOf(ends)) { const m = u.xs.map((x) => info.get(x)); if (m.some((q) => q.at == null)) continue;
@@ -2481,9 +2606,14 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
     // ---- gap items: ONE vertical "riser" per net and gap (all its branches tap off it), ordered to keep different nets apart
     const yAt = (e, k, side) => {
       const id = e.chain[k], nd = nodes[id];
-      if (nd.kind === 'dummy') return cy(nd);
+      if (nd.kind === 'dummy') return cy(nd) + (e.laneOff || 0); // mates: side by side in their shared channel
       return side === 'out' ? portOut[e.id] : portIn[e.id];
     };
+    // mates keep, inside their channel, the order of their pins (so they never cross each other)
+    { const by = new Map(); for (const e of edges) { const L = lanes.get(e.share || e.id); if (!L) continue; const g = by.get(L.id) || by.set(L.id, new Map()).get(L.id), k = e.share || e.id; const y = portIn[e.id] != null ? portIn[e.id] : portOut[e.id]; if (y != null) (g.get(k) || g.set(k, []).get(k)).push(y + (portOut[e.id] != null ? portOut[e.id] : y)); }
+      for (const [id, g] of by) { const mean = (a) => a.reduce((t, v) => t + v, 0) / a.length, order = [...g.keys()].sort((p, q) => mean(g.get(p)) - mean(g.get(q)));
+        const list = edges.filter((e) => (lanes.get(e.share || e.id) || {}).id === id), step = list.length > 1 ? Math.max(...list.map((e) => Math.abs(e.laneOff))) * 2 / Math.max(1, (lanes.get(list[0].share || list[0].id).n - 1)) : 0;
+        for (const e of list) { const i = order.indexOf(e.share || e.id); if (i >= 0) e.laneOff = (i - (order.length - 1) / 2) * step; } } }
     const gapItems = Array.from({ length: maxCol + 1 }, () => []), itemOf = new Map();
     for (const e of edges) if (!e.lateral) for (let i = 0; i + 1 < e.chain.length; i++) {
       const g = nodes[e.chain[i]].col, ya = yAt(e, i, 'out'), yb = yAt(e, i + 1, 'in'), k = (e.share || e.id) + '\u0003' + g + '\u0003' + ya;
@@ -2515,6 +2645,10 @@ button{padding:3px 9px;margin:2px 0;cursor:pointer}
         }
         if (!improved) break;
       }
+      // the risers of two mates stand next to each other
+      for (const p of order.slice()) { const L = lanes.get(p.net); if (!L || !p.turns) continue;
+        const k = order.indexOf(p), q = order.find((o, j) => j > k + 1 && o.turns && o !== p && (lanes.get(o.net) || {}).id === L.id && Math.abs(o.ya - p.ya) < 200 && dirOf(o) === dirOf(p));
+        if (q) { order.splice(order.indexOf(q), 1); order.splice(k + 1, 0, q); } }
       // distance of every riser from the NEXT column: as close to it as its own parts / labels allow, so a line branches next to the end device
       for (let k = n - 1; k >= 0; k--) {
         const p = order[k]; p.k = k; if (!p.turns) continue; let back = 24 + p.need;
